@@ -1,34 +1,34 @@
 import { NextResponse } from 'next/server';
 
-// Установи этот секрет в настройках BotFather -> Edit Bot -> Bot API Secret Token
+// Секрет для проверки подписи вебхука (настрой в BotFather -> /mybots -> твой бот -> Bot API Secret Token)
 const BOT_API_SECRET = process.env.TELEGRAM_BOT_API_SECRET_TOKEN;
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 
-if (!BOT_API_SECRET || !TELEGRAM_BOT_TOKEN) {
-  throw new Error('Не настроены переменные окружения');
-}
-
 export async function POST(req: Request) {
   try {
-    // Убрали проверку заголовка x-telegram-bot-api-secret-token
+    // Проверка секрета безопасности (защита от спама)
+    const signature = req.headers.get('x-telegram-bot-api-secret-token');
+    if (BOT_API_SECRET && (!signature || signature !== BOT_API_SECRET)) {
+      return NextResponse.json({ error: 'Invalid secret' }, { status: 403 });
+    }
+
+    if (!TELEGRAM_BOT_TOKEN) {
+      console.error('Не задан TELEGRAM_BOT_TOKEN');
+      return NextResponse.json({ error: 'Server config error' }, { status: 500 });
+    }
 
     const body = await req.json();
 
+    // Если пришел не callback_query, просто подтверждаем получение
     if (!body.callback_query || !body.callback_query.data) {
-      return NextResponse.json({ ok: true }); // Просто подтверждаем получение апдейса
-    }
-
-    // ... остальной код обработки кнопок остается прежним ...
-    // 2. Проверка структуры тела запроса
-    if (!body.callback_query || !body.callback_query.data) {
-      return NextResponse.json({ ok: true }); // Просто подтверждаем получение апдейса
+      return NextResponse.json({ ok: true });
     }
 
     const callbackQuery = body.callback_query;
     const data = callbackQuery.data;
     const chatId = callbackQuery.message.chat.id;
     const messageId = callbackQuery.message.message_id;
-    const token = TELEGRAM_BOT_TOKEN;
+    const token = TELEGRAM_BOT_TOKEN; // <-- Теперь переменная объявлена один раз
 
     let replyText = "";
 
@@ -45,20 +45,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true }); // Неизвестная команда
     }
 
-    // Обязательный ответ Телеграму (убирает крутилку)
-    const answerRes = await fetch(
-      `https://api.telegram.org/bot${token}/answerCallbackQuery`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ callback_query_id: callbackQuery.id }),
-      }
-    );
-
-    if (!answerRes.ok) {
-      console.error('Failed to answer callback query:', await answerRes.text());
-      // Можно продолжить выполнение, но лучше залогировать ошибку
-    }
+    // Обязательный ответ Телеграму (убирает крутилку на кнопке)
+    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ callback_query_id: callbackQuery.id }),
+    });
 
     // Отправка сообщения в чат
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -72,6 +64,7 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ ok: true });
+
   } catch (error: any) {
     console.error('Webhook error:', error);
     return NextResponse.json({ ok: false }, { status: 500 });
