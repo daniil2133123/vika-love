@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 
 const PHRASE = "кое-что есть для тебя\n\nкое-что важное 🤍";
+
 const SITE =
   process.env.NEXT_PUBLIC_SITE_URL || "https://vika-love-nine.vercel.app";
+
 const HEART_URL = `${SITE.replace(/\/$/, "")}/heart`;
 
 async function tg(token: string, method: string, payload: any) {
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
 
     if (!token) return NextResponse.json({ ok: false });
 
-    // 1) Инлайн-режим: он вводит @бот в личке с Викой и отправляет
+    // ===== 1. Инлайн-режим: @lovesvika_bot в чате =====
     if (update.inline_query) {
       const iq = update.inline_query;
 
@@ -36,6 +38,7 @@ export async function POST(req: Request) {
         botUsername = me?.result?.username;
       }
 
+      // Прямая ссылка на Mini App вида t.me/lovesvika_bot/heart
       const directAppUrl = botUsername
         ? `https://t.me/${botUsername}/heart`
         : HEART_URL;
@@ -48,6 +51,7 @@ export async function POST(req: Request) {
           description: "кое-что важное для тебя...",
           input_message_content: {
             message_text: PHRASE,
+            disable_web_page_preview: true,
           },
           reply_markup: {
             inline_keyboard: [
@@ -71,7 +75,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // 2) Если Вика зайдёт в бота и напишет /start или /heart
+    // ===== 2. Команды /start, /heart, /secret в личке =====
     if (update.message) {
       const msg = update.message;
       const chatId = msg.chat?.id;
@@ -86,12 +90,13 @@ export async function POST(req: Request) {
         await tg(token, "sendMessage", {
           chat_id: chatId,
           text: PHRASE,
+          disable_web_page_preview: true,
           reply_markup: {
             inline_keyboard: [
               [
                 {
-                  text: "открыть ❤️",
-                  web_app: { url: HEART_URL },
+                  text: "открыть",
+                  url: HEART_URL,
                 },
               ],
             ],
