@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 const PHRASES = [
   "Ich liebe dich",
@@ -24,14 +24,23 @@ const PHRASES = [
   "Kocham cię",
 ];
 
+const SHORT_PHRASES = [
+  "사랑해",
+  "Te amo",
+  "Ti amo",
+  "我爱你",
+  "Je t'aime",
+  "I love you",
+  "Eu te amo",
+  "Σ' αγαπώ",
+  "Jag älskar dig",
+];
+
 const MAX_DPR = 2;
+
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const easeOutCubic = (x: number) => {
-  const t = clamp(x, 0, 1);
-  return 1 - Math.pow(1 - t, 3);
-};
+
 const easeInOutCubic = (x: number) => {
   const t = clamp(x, 0, 1);
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -43,43 +52,19 @@ type WordToken = {
   y: number;
   nx: number;
   ny: number;
-  u: number;
-  seed: number;
-};
-
-const heartInside = (x: number, y: number) => {
-  const lobeR = 0.46;
-  const lobeY = 0.28;
-  const lobeX = 0.46;
-
-  const inLeft =
-    (x + lobeX) * (x + lobeX) + (y - lobeY) * (y - lobeY) <= lobeR * lobeR;
-  const inRight =
-    (x - lobeX) * (x - lobeX) + (y - lobeY) * (y - lobeY) <= lobeR * lobeR;
-  if (inLeft || inRight) return true;
-
-  if (y <= lobeY && y >= -0.78) {
-    const k = (y + 0.78) / (lobeY + 0.78);
-    const halfW = 0.92 * Math.pow(clamp(k, 0, 1), 0.68);
-    return Math.abs(x) <= halfW;
-  }
-  return false;
+  width: number;
 };
 
 export default function LoveWordsHeart({
-  caption = "Вика, с Новым годом ❤️ · нажми, чтобы собрать заново",
+  caption = "нажми, чтобы запустить волну ещё раз",
 }: {
   caption?: string;
 }) {
-  const [stage, setStage] = useState<"boot" | "heart">("boot");
-  const [secretOpen, setSecretOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startRef = useRef<number>(0);
-  const longPressTimer = useRef<number | null>(null);
 
-  // Telegram Mini App init
   useEffect(() => {
-    const initTg = () => {
+    const initTelegram = () => {
       const tg = (window as any).Telegram?.WebApp;
       if (!tg) return;
       try {
@@ -92,32 +77,17 @@ export default function LoveWordsHeart({
     };
 
     if ((window as any).Telegram?.WebApp) {
-      initTg();
+      initTelegram();
     } else {
       const script = document.createElement("script");
       script.src = "https://telegram.org/js/telegram-web-app.js";
       script.async = true;
-      script.onload = initTg;
+      script.onload = initTelegram;
       document.head.appendChild(script);
     }
-  }, []);
 
-  const openHeart = () => {
-    setStage("heart");
-    // Уведомление тебе, что она открыла (fire-and-forget)
-    try {
-      fetch("/api/opened", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ what: "heart", at: new Date().toISOString() }),
-      }).catch(() => {});
-    } catch {}
-  };
-
-  // Canvas с сердцем
-  useEffect(() => {
-    if (stage !== "heart" || !canvasRef.current) return;
     const canvas = canvasRef.current;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -130,12 +100,25 @@ export default function LoveWordsHeart({
     let raf = 0;
 
     let tokens: WordToken[] = [];
-    let fontSize = 14;
+    let fontSize = 10;
+    let heartScaleX = 1;
+    let heartScaleY = 1;
+    let centerX = 0;
+    let centerY = 0;
+    let phraseIndex = 0;
+
+    const fontStack =
+      'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
+
+    const heartInside = (x: number, y: number) => {
+      const a = x * x + y * y - 1;
+      return a * a * a - x * x * y * y * y <= 0;
+    };
 
     const findSegments = (y: number) => {
       const segs: [number, number][] = [];
-      const minX = -1.05;
-      const maxX = 1.05;
+      const minX = -1.35;
+      const maxX = 1.35;
       const step = 0.015;
       let inside = false;
       let segStart = minX;
@@ -151,96 +134,116 @@ export default function LoveWordsHeart({
         }
       }
       if (inside) segs.push([segStart, maxX]);
-      return segs.filter(([a, b]) => b - a > 0.06);
+      return segs.filter(([a, b]) => b - a > 0.09);
+    };
+
+    const nextPhrase = (pool: string[]) => {
+      const res = pool[phraseIndex % pool.length];
+      phraseIndex++;
+      return res;
     };
 
     const buildTokens = () => {
-      const isSmall = width < 520;
-      const heartW = Math.min(
-        width * (isSmall ? 0.92 : 0.8),
-        height * (isSmall ? 0.5 : 1.05)
+      const isSmall = width < 560;
+
+      // На телефоне сердце почти на всю ширину, но с учётом высоты
+      const maxHeartW = width * (isSmall ? 0.93 : 0.86);
+      const maxHeartH = height * (isSmall ? 0.52 : 0.58);
+
+      heartScaleX = Math.min(maxHeartW / 2.55, maxHeartH / 2.15);
+      heartScaleY = heartScaleX * 0.96;
+
+      centerX = width / 2;
+      centerY = height / 2 - height * 0.015;
+
+      // Шрифт плотный, но читаемый
+      fontSize = clamp(
+        Math.min(width, height) * (isSmall ? 0.025 : 0.022),
+        isSmall ? 8.2 : 11,
+        18
       );
 
-      const scaleX = heartW / 1.84;
-      const scaleY = scaleX * 1.1;
-      const cx = width / 2;
-      const cy = height / 2 + (isSmall ? height * 0.02 : height * 0.01);
+      ctx.font = `700 ${fontSize.toFixed(1)}px ${fontStack}`;
 
-      fontSize = clamp(heartW * 0.032, 9.5, 18.5);
-      const fontStr = `700 ${fontSize.toFixed(
-        1
-      )}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif`;
-      ctx.font = fontStr;
-
-      const rowStep = (fontSize * 1.22) / scaleY;
-      const gap = fontSize * 0.85;
-
+      const rowStep = (fontSize * 1.16) / heartScaleY;
       const newTokens: WordToken[] = [];
-      let phraseIdx = 0;
+      phraseIndex = 0;
 
-      const nextPhrase = () => {
-        const p = PHRASES[phraseIdx % PHRASES.length];
-        phraseIdx++;
-        return p;
-      };
-
-      for (let y = 0.76; y >= -0.78; y -= rowStep) {
+      // Сверху вниз
+      for (let y = 1.18; y >= -1.06; y -= rowStep) {
         const segs = findSegments(y);
         if (!segs.length) continue;
 
-        const screenY = cy - y * scaleY;
+        const screenY = centerY - y * heartScaleY;
 
         for (const [xa, xb] of segs) {
-          const leftPx = cx + xa * scaleX;
-          const rightPx = cx + xb * scaleX;
-          const segW = rightPx - leftPx;
+          const leftPx = centerX + xa * heartScaleX;
+          const rightPx = centerX + xb * heartScaleX;
+          const maxRowW = rightPx - leftPx;
 
-          const words: { text: string; w: number }[] = [];
-          let totalW = 0;
+          if (maxRowW < fontSize * 1.6) continue;
 
-          for (let tries = 0; tries < 16; tries++) {
-            const text = nextPhrase();
+          // Выбираем пул: если строка узкая — короткие фразы
+          const useShort = maxRowW < fontSize * 9.5;
+          const pool = useShort ? SHORT_PHRASES : PHRASES;
+
+          const rowWords: { text: string; w: number }[] = [];
+          const gapMin = fontSize * 0.42;
+
+          let attempts = 0;
+          let currentW = 0;
+
+          while (attempts < 24) {
+            const text = nextPhrase(pool);
             const w = ctx.measureText(text).width;
 
-            if (words.length === 0) {
-              if (w <= segW) {
-                words.push({ text, w });
-                totalW = w;
-              }
-            } else {
-              if (totalW + gap + w <= segW) {
-                words.push({ text, w });
-                totalW += gap + w;
-              } else {
-                break;
-              }
+            if (w > maxRowW) {
+              attempts++;
+              continue;
             }
+
+            if (rowWords.length === 0) {
+              rowWords.push({ text, w });
+              currentW = w;
+            } else if (currentW + gapMin + w <= maxRowW) {
+              rowWords.push({ text, w });
+              currentW += gapMin + w;
+            } else {
+              break;
+            }
+
+            attempts++;
+
+            // Если уже почти заполнили строку — стоп
+            if (currentW >= maxRowW * 0.92) break;
           }
 
-          if (!words.length) continue;
+          if (!rowWords.length) continue;
 
-          let curX = (leftPx + rightPx) / 2 - totalW / 2;
+          const wordsTotalW = rowWords.reduce((s, it) => s + it.w, 0);
+          const n = rowWords.length;
 
-          for (const item of words) {
+          // Равномерно распределяем промежутки, чтобы строка заполняла сегмент
+          let gap = gapMin;
+          if (n > 1) {
+            const free = maxRowW - wordsTotalW;
+            gap = clamp(free / (n - 1), gapMin, fontSize * 1.35);
+          }
+
+          const totalW = wordsTotalW + gap * (n - 1);
+          let curX = leftPx + (maxRowW - totalW) / 2;
+
+          for (const item of rowWords) {
             const wordCenterX = curX + item.w / 2;
-            const nx = (wordCenterX - cx) / scaleX;
-            const ny = y;
-
-            const u = clamp(
-              ((nx + 1.02) / 2.04) * 0.74 +
-                ((1 - (ny + 0.78) / 1.54) * 0.26),
-              0,
-              1
-            );
+            const nx = (wordCenterX - centerX) / heartScaleX;
 
             newTokens.push({
               text: item.text,
               x: curX,
               y: screenY,
               nx,
-              ny,
-              u,
-              seed: Math.random(),
+              ny: y,
+              width: item.w,
             });
 
             curX += item.w + gap;
@@ -250,8 +253,8 @@ export default function LoveWordsHeart({
 
       tokens = newTokens;
 
-      glowCanvas.width = Math.max(1, Math.floor(width / 2.5));
-      glowCanvas.height = Math.max(1, Math.floor(height / 2.5));
+      glowCanvas.width = Math.max(1, Math.floor(width / 2.6));
+      glowCanvas.height = Math.max(1, Math.floor(height / 2.6));
     };
 
     const resize = () => {
@@ -277,11 +280,8 @@ export default function LoveWordsHeart({
     };
     window.addEventListener("pointerdown", restart);
 
-    const CYCLE = 10.8;
-
     const render = (now: number) => {
       const t = (now - startRef.current) / 1000;
-      const ct = t % CYCLE;
 
       ctx.globalCompositeOperation = "source-over";
       ctx.fillStyle = "#000000";
@@ -293,149 +293,121 @@ export default function LoveWordsHeart({
         glowCtx.fillRect(0, 0, glowCanvas.width, glowCanvas.height);
       }
 
-      const cx = width / 2;
-      const cy = height / 2 + (width < 520 ? height * 0.02 : height * 0.01);
+      const cycle = 7.6;
+      const ct = t % cycle;
 
-      const beat =
-        ct > 3.2 && ct < 4.0
-          ? 1 + Math.sin((ct - 3.2) * 12) * 0.012
-          : 1;
-
-      let dissolveWave = -1;
-      let mode: "assemble" | "idle" | "dissolve" | "dark" = "assemble";
-
-      if (ct < 3.2) {
-        mode = "assemble";
-      } else if (ct < 4.0) {
-        mode = "idle";
-      } else if (ct < 7.2) {
-        mode = "dissolve";
-        dissolveWave = easeInOutCubic((ct - 4.0) / 3.2) * 1.25 - 0.08;
-      } else if (ct < 7.8) {
-        mode = "dark";
-      } else {
-        mode = "assemble";
-      }
+      // Лёгкое биение сердца
+      const beat = 1 + Math.sin(t * 4.0) * 0.011;
 
       ctx.save();
-      ctx.translate(cx, cy);
+      ctx.translate(centerX, centerY);
       ctx.scale(beat, beat);
-      ctx.translate(-cx, -cy);
+      ctx.translate(-centerX, -centerY);
 
+      ctx.font = `700 ${fontSize.toFixed(1)}px ${fontStack}`;
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
-      ctx.font = `700 ${fontSize.toFixed(
-        1
-      )}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif`;
 
-      const glowSX = glowCanvas.width / width;
-      const glowSY = glowCanvas.height / height;
+      const sx = glowCanvas.width / width;
+      const sy = glowCanvas.height / height;
+
       if (glowCtx) {
+        glowCtx.font = `700 ${(fontSize * sx).toFixed(1)}px ${fontStack}`;
         glowCtx.textBaseline = "middle";
         glowCtx.textAlign = "left";
-        glowCtx.font = `700 ${(fontSize * glowSX).toFixed(
-          1
-        )}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif`;
       }
 
       for (let i = 0; i < tokens.length; i++) {
         const tk = tokens[i];
-        const u = tk.u;
 
-        let alpha = 0;
-        let white = false;
-        let scale = 1;
-        let offsetY = 0;
-        let offsetX = 0;
+        // Волна идёт по диагонали слева-снизу направо-вверх
+        const u = clamp(
+          (tk.nx * 0.55 + (1 - tk.ny) * 0.42) * 0.55 + 0.45,
+          0,
+          1.25
+        );
 
-        if (mode === "assemble") {
-          const cycleStart = ct > 7 ? 7.8 : 0.15;
-          const delay = u * 1.35 + tk.seed * 0.25;
-          const local = clamp((ct - cycleStart - delay) / 0.95, 0, 1);
+        let alpha = 1;
+        let mode: "idle" | "waveWhite" | "dark" | "restoreWhite" = "idle";
+        let wavePos = -1;
 
-          if (local > 0) {
-            const e = easeOutCubic(local);
-            alpha = e;
-            scale = mix(0.72, 1, e);
-            offsetY = mix(18, 0, e);
-            offsetX = mix((tk.seed - 0.5) * 16, 0, e);
-            if (local > 0.15 && local < 0.55) white = true;
-          }
-        } else if (mode === "idle") {
-          alpha = 0.88 + 0.12 * Math.sin(t * 2.2 + tk.nx * 4 + tk.ny * 3);
-        } else if (mode === "dissolve") {
-          const d = u - dissolveWave;
-          if (d > 0.055) {
-            alpha = 0.9;
-          } else if (d > -0.055) {
+        if (ct < 0.65) {
+          mode = "idle";
+        } else if (ct < 3.7) {
+          wavePos = easeInOutCubic((ct - 0.65) / 3.05) * 1.3 - 0.1;
+          const delta = u - wavePos;
+
+          if (delta > 0.075) {
+            mode = "idle";
+            alpha = 0.86;
+          } else if (delta > -0.055) {
+            mode = "waveWhite";
             alpha = 1;
-            white = true;
-            scale = 1.07;
-          } else if (d > -0.48) {
-            const k = clamp(1 + d / 0.48, 0, 1);
-            alpha = Math.pow(k, 1.4) * 0.55;
-            scale = mix(0.86, 1, k);
-            offsetY = mix(10, 0, k);
+          } else if (delta > -0.58) {
+            const k = clamp(1 + delta / 0.58, 0, 1);
+            mode = "idle";
+            alpha = 0.03 + k * 0.36;
           } else {
-            alpha = 0;
+            mode = "dark";
+            alpha = 0.015;
+          }
+        } else if (ct < 4.35) {
+          mode = "dark";
+          alpha = 0.02 + 0.015 * Math.sin(t * 3 + i);
+        } else if (ct < 6.9) {
+          wavePos = 1.3 - easeInOutCubic((ct - 4.35) / 2.55) * 1.4;
+          const delta = u - wavePos;
+
+          if (delta < -0.055) {
+            mode = "idle";
+            alpha = 0.86;
+          } else if (delta <= 0.065) {
+            mode = "restoreWhite";
+            alpha = 1;
+          } else if (delta < 0.58) {
+            const k = clamp(1 - (delta - 0.065) / 0.52, 0, 1);
+            mode = "idle";
+            alpha = 0.025 + k * 0.28;
+          } else {
+            mode = "dark";
+            alpha = 0.015;
           }
         } else {
-          alpha = 0;
+          mode = "idle";
+          alpha =
+            0.84 + 0.16 * Math.sin(t * 2.1 + tk.nx * 3 + tk.ny * 2.2);
         }
 
         if (alpha <= 0.02) continue;
 
-        const dirtyTransform = scale !== 1 || offsetX !== 0 || offsetY !== 0;
-        if (dirtyTransform) {
-          ctx.save();
-          ctx.translate(tk.x + offsetX, tk.y + offsetY);
-          ctx.scale(scale, scale);
-          ctx.translate(-tk.x, -tk.y);
+        const isWhite = mode === "waveWhite" || mode === "restoreWhite";
+
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.fillStyle = isWhite ? "rgb(255, 246, 248)" : "rgb(205, 28, 38)";
+
+        ctx.fillText(tk.text, tk.x, tk.y);
+
+        if (glowCtx) {
+          const gAlpha = isWhite
+            ? 0.85
+            : 0.34 * clamp(alpha, 0, 1);
+
+          glowCtx.fillStyle = isWhite
+            ? `rgba(255, 120, 150, ${gAlpha})`
+            : `rgba(210, 25, 45, ${gAlpha})`;
+
+          glowCtx.fillText(tk.text, tk.x * sx, tk.y * sy);
         }
-
-        if (white) {
-          ctx.fillStyle = "#fff6f7";
-          ctx.globalAlpha = alpha;
-          ctx.shadowColor = "rgba(255, 50, 90, 0.95)";
-          ctx.shadowBlur = 18;
-          ctx.fillText(tk.text, tk.x, tk.y);
-          ctx.shadowBlur = 0;
-
-          if (glowCtx) {
-            glowCtx.fillStyle = "rgba(255, 115, 145, 0.85)";
-            glowCtx.fillText(
-              tk.text,
-              (tk.x + offsetX) * glowSX,
-              (tk.y + offsetY) * glowSY
-            );
-          }
-        } else {
-          ctx.fillStyle = "#c41e28";
-          ctx.globalAlpha = alpha;
-          ctx.shadowColor = "rgba(190, 20, 40, 0.5)";
-          ctx.shadowBlur = 6;
-          ctx.fillText(tk.text, tk.x, tk.y);
-          ctx.shadowBlur = 0;
-
-          if (glowCtx) {
-            glowCtx.fillStyle = `rgba(190, 25, 45, ${0.35 * alpha})`;
-            glowCtx.fillText(
-              tk.text,
-              (tk.x + offsetX) * glowSX,
-              (tk.y + offsetY) * glowSY
-            );
-          }
-        }
-
-        if (dirtyTransform) ctx.restore();
       }
 
+      ctx.globalAlpha = 1;
       ctx.restore();
 
+      // Мягкое неоновое свечение
       if (glowCtx) {
         ctx.save();
         ctx.globalCompositeOperation = "screen";
-        ctx.globalAlpha = 0.6;
+        ctx.globalAlpha = 0.62;
         ctx.imageSmoothingEnabled = true;
         ctx.drawImage(glowCanvas, 0, 0, width, height);
         ctx.restore();
@@ -451,96 +423,14 @@ export default function LoveWordsHeart({
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointerdown", restart);
     };
-  }, [stage]);
-
-  // Long press на сердце -> пасхалка
-  const onHeartPointerDown = () => {
-    if (longPressTimer.current) window.clearTimeout(longPressTimer.current);
-    longPressTimer.current = window.setTimeout(() => {
-      setSecretOpen(true);
-      longPressTimer.current = null;
-    }, 900);
-  };
-
-  const onHeartPointerUp = () => {
-    if (longPressTimer.current) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  if (stage === "boot") {
-    return (
-      <main
-        onClick={openHeart}
-        className="min-h-[100dvh] w-full cursor-pointer bg-[#050505] text-[#e5e5e5] font-mono flex flex-col items-center justify-center px-5 select-none touch-manipulation"
-      >
-        <div className="w-full max-w-md space-y-3 text-sm">
-          <p className="text-[#ef4444]">
-            [system] Initializing heart.PROTOCOL_v2.0...
-          </p>
-          <p>
-            [status] <span className="text-green-500">READY</span>
-          </p>
-
-          <p className="pt-5 italic text-white/90 text-base">
-            &gt; Секретное сообщение для тебя, открой его...
-          </p>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openHeart();
-            }}
-            className="mt-3 w-full border-2 border-[#ef4444] bg-[#7f1d1d] active:scale-[0.98] transition px-5 py-4 text-center font-bold uppercase tracking-wider text-white text-sm shadow-[0_0_25px_rgba(239,68,68,0.35)]"
-          >
-            🔒 СЕКРЕТНОЕ СООБЩЕНИЕ
-          </button>
-
-          <p className="pt-1 text-xs text-white/50">
-            (или просто нажми в любом месте)
-          </p>
-        </div>
-      </main>
-    );
-  }
+  }, []);
 
   return (
-    <main
-      className="relative h-[100dvh] w-full overflow-hidden bg-black cursor-pointer select-none touch-manipulation"
-      onPointerDown={onHeartPointerDown}
-      onPointerUp={onHeartPointerUp}
-      onPointerLeave={onHeartPointerUp}
-    >
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-black cursor-pointer select-none touch-manipulation">
       <canvas ref={canvasRef} className="block h-full w-full" />
-
       <div className="pointer-events-none absolute bottom-3 left-0 right-0 text-center font-mono text-[10px] uppercase tracking-[0.2em] text-white/25">
         {caption}
       </div>
-
-      {secretOpen && (
-        <div
-          className="absolute inset-0 z-50 flex items-center justify-center bg-black/85 px-6"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSecretOpen(false);
-          }}
-        >
-          <div className="max-w-sm text-center space-y-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#ef4444]">
-              // секретное послание
-            </p>
-            <p className="text-lg sm:text-xl leading-relaxed text-white">
-              Я правда тебя люблю. Спасибо, что ты рядом, что смеёшься над
-              моими шутками и терпишь мой характер. С Новым годом, родная ❤️
-            </p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-white/40">
-              нажми, чтобы закрыть
-            </p>
-          </div>
-        </div>
-      )}
     </main>
   );
 }
