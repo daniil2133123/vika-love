@@ -55,6 +55,25 @@ type WordToken = {
   width: number;
 };
 
+// Классическое параметрическое сердце: глубокая выемка сверху и острый низ
+const HEART_POLY: [number, number][] = (() => {
+  const pts: [number, number][] = [];
+  const N = 260;
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    const x = Math.pow(Math.sin(t), 3);
+    const rawY =
+      13 * Math.cos(t) -
+      5 * Math.cos(2 * t) -
+      2 * Math.cos(3 * t) -
+      Math.cos(4 * t);
+    // rawY в диапазоне примерно [-17, 12]; центрируем и масштабируем
+    const y = rawY / 16.2;
+    pts.push([x, y]);
+  }
+  return pts;
+})();
+
 export default function LoveWordsHeart({
   caption = "нажми, чтобы запустить волну ещё раз",
 }: {
@@ -110,31 +129,29 @@ export default function LoveWordsHeart({
     const fontStack =
       'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif';
 
-    const heartInside = (x: number, y: number) => {
-      const a = x * x + y * y - 1;
-      return a * a * a - x * x * y * y * y <= 0;
-    };
+    const findSegments = (y: number): [number, number][] => {
+      const xs: number[] = [];
+      const N = HEART_POLY.length;
 
-    const findSegments = (y: number) => {
-      const segs: [number, number][] = [];
-      const minX = -1.35;
-      const maxX = 1.35;
-      const step = 0.015;
-      let inside = false;
-      let segStart = minX;
+      for (let i = 0; i < N; i++) {
+        const [x1, y1] = HEART_POLY[i];
+        const [x2, y2] = HEART_POLY[(i + 1) % N];
 
-      for (let x = minX; x <= maxX; x += step) {
-        const now = heartInside(x, y);
-        if (now && !inside) {
-          inside = true;
-          segStart = x;
-        } else if (!now && inside) {
-          inside = false;
-          segs.push([segStart, x - step]);
+        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+          const k = (y - y1) / (y2 - y1);
+          xs.push(x1 + k * (x2 - x1));
         }
       }
-      if (inside) segs.push([segStart, maxX]);
-      return segs.filter(([a, b]) => b - a > 0.09);
+
+      xs.sort((a, b) => a - b);
+
+      const segs: [number, number][] = [];
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const a = xs[i];
+        const b = xs[i + 1];
+        if (b - a > 0.06) segs.push([a, b]);
+      }
+      return segs;
     };
 
     const nextPhrase = (pool: string[]) => {
@@ -146,31 +163,33 @@ export default function LoveWordsHeart({
     const buildTokens = () => {
       const isSmall = width < 560;
 
-      // На телефоне сердце почти на всю ширину, но с учётом высоты
-      const maxHeartW = width * (isSmall ? 0.93 : 0.86);
-      const maxHeartH = height * (isSmall ? 0.52 : 0.58);
+      const maxHeartW = width * (isSmall ? 0.94 : 0.86);
+      const maxHeartH = height * (isSmall ? 0.56 : 0.62);
 
-      heartScaleX = Math.min(maxHeartW / 2.55, maxHeartH / 2.15);
-      heartScaleY = heartScaleX * 0.96;
+      // Сердце чуть вытянуто по вертикали, чтобы не казалось пухлым
+      const scaleByW = maxHeartW / 2.05;
+      const scaleByH = maxHeartH / 2.15;
+      heartScaleX = Math.min(scaleByW, scaleByH);
+      heartScaleY = heartScaleX * 1.14;
 
       centerX = width / 2;
-      centerY = height / 2 - height * 0.015;
+      centerY = height / 2 - height * 0.01;
 
-      // Шрифт плотный, но читаемый
+      // Чуть меньше шрифт + больше строк → ровный силуэт без "пухлости"
       fontSize = clamp(
-        Math.min(width, height) * (isSmall ? 0.025 : 0.022),
-        isSmall ? 8.2 : 11,
-        18
+        Math.min(width, height) * (isSmall ? 0.022 : 0.02),
+        isSmall ? 7.6 : 10,
+        17
       );
 
       ctx.font = `700 ${fontSize.toFixed(1)}px ${fontStack}`;
 
-      const rowStep = (fontSize * 1.16) / heartScaleY;
+      const rowStep = (fontSize * 1.12) / heartScaleY;
       const newTokens: WordToken[] = [];
       phraseIndex = 0;
 
-      // Сверху вниз
-      for (let y = 1.18; y >= -1.06; y -= rowStep) {
+      // Верхняя точка полигона ~ +0.76, нижняя ~ -1.05
+      for (let y = 0.78; y >= -1.06; y -= rowStep) {
         const segs = findSegments(y);
         if (!segs.length) continue;
 
@@ -181,19 +200,18 @@ export default function LoveWordsHeart({
           const rightPx = centerX + xb * heartScaleX;
           const maxRowW = rightPx - leftPx;
 
-          if (maxRowW < fontSize * 1.6) continue;
+          if (maxRowW < fontSize * 1.5) continue;
 
-          // Выбираем пул: если строка узкая — короткие фразы
-          const useShort = maxRowW < fontSize * 9.5;
+          const useShort = maxRowW < fontSize * 9.2;
           const pool = useShort ? SHORT_PHRASES : PHRASES;
 
           const rowWords: { text: string; w: number }[] = [];
-          const gapMin = fontSize * 0.42;
+          const gapMin = fontSize * 0.38;
 
           let attempts = 0;
           let currentW = 0;
 
-          while (attempts < 24) {
+          while (attempts < 28) {
             const text = nextPhrase(pool);
             const w = ctx.measureText(text).width;
 
@@ -213,9 +231,7 @@ export default function LoveWordsHeart({
             }
 
             attempts++;
-
-            // Если уже почти заполнили строку — стоп
-            if (currentW >= maxRowW * 0.92) break;
+            if (currentW >= maxRowW * 0.93) break;
           }
 
           if (!rowWords.length) continue;
@@ -223,11 +239,10 @@ export default function LoveWordsHeart({
           const wordsTotalW = rowWords.reduce((s, it) => s + it.w, 0);
           const n = rowWords.length;
 
-          // Равномерно распределяем промежутки, чтобы строка заполняла сегмент
           let gap = gapMin;
           if (n > 1) {
             const free = maxRowW - wordsTotalW;
-            gap = clamp(free / (n - 1), gapMin, fontSize * 1.35);
+            gap = clamp(free / (n - 1), gapMin, fontSize * 1.25);
           }
 
           const totalW = wordsTotalW + gap * (n - 1);
@@ -296,7 +311,6 @@ export default function LoveWordsHeart({
       const cycle = 7.6;
       const ct = t % cycle;
 
-      // Лёгкое биение сердца
       const beat = 1 + Math.sin(t * 4.0) * 0.011;
 
       ctx.save();
@@ -320,9 +334,8 @@ export default function LoveWordsHeart({
       for (let i = 0; i < tokens.length; i++) {
         const tk = tokens[i];
 
-        // Волна идёт по диагонали слева-снизу направо-вверх
         const u = clamp(
-          (tk.nx * 0.55 + (1 - tk.ny) * 0.42) * 0.55 + 0.45,
+          (tk.nx * 0.55 + (1 - (tk.ny + 1) / 1.85) * 0.42) * 0.55 + 0.45,
           0,
           1.25
         );
@@ -403,7 +416,6 @@ export default function LoveWordsHeart({
       ctx.globalAlpha = 1;
       ctx.restore();
 
-      // Мягкое неоновое свечение
       if (glowCtx) {
         ctx.save();
         ctx.globalCompositeOperation = "screen";
