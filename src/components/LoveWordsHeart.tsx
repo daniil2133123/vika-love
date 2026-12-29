@@ -41,6 +41,11 @@ const MAX_DPR = 2;
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
 
+const easeOutCubic = (x: number) => {
+  const t = clamp(x, 0, 1);
+  return 1 - Math.pow(1 - t, 3);
+};
+
 const easeInOutCubic = (x: number) => {
   const t = clamp(x, 0, 1);
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -53,9 +58,9 @@ type WordToken = {
   nx: number;
   ny: number;
   width: number;
+  order: number; // 0..1 — порядок появления при сборке
 };
 
-// Параметрическое сердце с глубокой выемкой сверху
 const HEART_POLY: [number, number][] = (() => {
   const pts: [number, number][] = [];
   const N = 260;
@@ -67,8 +72,7 @@ const HEART_POLY: [number, number][] = (() => {
       5 * Math.cos(2 * t) -
       2 * Math.cos(3 * t) -
       Math.cos(4 * t);
-    const y = rawY / 16.2;
-    pts.push([x, y]);
+    pts.push([x, rawY / 16.2]);
   }
   return pts;
 })();
@@ -86,7 +90,6 @@ export default function LoveWordsHeart({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startRef = useRef<number>(0);
 
-  // Инициализация Telegram Mini App
   useEffect(() => {
     const initTg = () => {
       const tg = (window as any).Telegram?.WebApp;
@@ -111,13 +114,12 @@ export default function LoveWordsHeart({
     }
   }, []);
 
-  // Секретная подпись появляется через пару секунд после старта сердца
   useEffect(() => {
     if (stage !== "heart") {
       setShowSecret(false);
       return;
     }
-    const timer = setTimeout(() => setShowSecret(true), 1600);
+    const timer = setTimeout(() => setShowSecret(true), 3200);
     return () => clearTimeout(timer);
   }, [stage]);
 
@@ -204,6 +206,9 @@ export default function LoveWordsHeart({
       const newTokens: WordToken[] = [];
       phraseIndex = 0;
 
+      // Запоминаем все токены, потом посчитаем их "дистанцию от центра" для очереди появления
+      const rawTokens: Omit<WordToken, "order">[] = [];
+
       for (let y = 0.78; y >= -1.06; y -= rowStep) {
         const segs = findSegments(y);
         if (!segs.length) continue;
@@ -267,7 +272,7 @@ export default function LoveWordsHeart({
             const wordCenterX = curX + item.w / 2;
             const nx = (wordCenterX - centerX) / heartScaleX;
 
-            newTokens.push({
+            rawTokens.push({
               text: item.text,
               x: curX,
               y: screenY,
@@ -281,7 +286,18 @@ export default function LoveWordsHeart({
         }
       }
 
-      tokens = newTokens;
+      // Считаем дистанцию от центра и присваиваем order (0 — ближе всего к центру, 1 — дальше всех)
+      const withDist = rawTokens.map((tk) => {
+        const d = Math.hypot(tk.nx, (tk.ny + 0.1) * 0.9);
+        return { tk, d };
+      });
+
+      const maxD = withDist.reduce((m, it) => Math.max(m, it.d), 0.0001);
+
+      tokens = withDist.map(({ tk, d }) => ({
+        ...tk,
+        order: clamp(d / maxD, 0, 1),
+      }));
 
       glowCanvas.width = Math.max(1, Math.floor(width / 2.6));
       glowCanvas.height = Math.max(1, Math.floor(height / 2.6));
@@ -323,8 +339,21 @@ export default function LoveWordsHeart({
         glowCtx.fillRect(0, 0, glowCanvas.width, glowCanvas.height);
       }
 
-      const cycle = 7.6;
+      // Цикл: сборка (0..4.6) → пауза (4.6..5.4) → волна (5.4..8.8) → восстановление (8.8..11.4)
+      const cycle = 11.4;
       const ct = t % cycle;
+
+      // Сборка: от центра к краям
+      const buildStart = 0.2;
+      const buildEnd = 4.5;
+
+      // Волна-разрушение
+      const waveStart = 5.4;
+      const waveEnd = 8.8;
+
+      // Восстановление
+      const restoreStart = 8.8;
+      const restoreEnd = 11.2;
 
       const beat = 1 + Math.sin(t * 4.0) * 0.011;
 
@@ -346,79 +375,116 @@ export default function LoveWordsHeart({
         glowCtx.textAlign = "left";
       }
 
-      for (let i = 0; i < tokens.length; i++) {
-        const tk = tokens[i];
-
-        const u = clamp(
+      // Волна по диагонали (используем для разрушения и восстановления)
+      const waveU = (tk: WordToken) =>
+        clamp(
           (tk.nx * 0.55 + (1 - (tk.ny + 1) / 1.85) * 0.42) * 0.55 + 0.45,
           0,
           1.25
         );
 
-        let alpha = 1;
-        let mode: "idle" | "waveWhite" | "dark" | "restoreWhite" = "idle";
-        let wavePos = -1;
+      // Глобальный прогресс волн
+      const wavePos =
+        ct < waveStart
+          ? -1
+          : ct < waveEnd
+          ? easeInOutCubic((ct - waveStart) / (waveEnd - waveStart)) * 1.3 - 0.1
+          : -1;
 
-        if (ct < 0.65) {
-          mode = "idle";
-        } else if (ct < 3.7) {
-          wavePos = easeInOutCubic((ct - 0.65) / 3.05) * 1.3 - 0.1;
+      const restorePos =
+        ct < restoreStart
+          ? 2
+          : easeInOutCubic(
+              (ct - restoreStart) / (restoreEnd - restoreStart)
+            ) *
+              1.35 -
+            0.1;
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tk = tokens[i];
+
+        // 1) Сборка: появление по order от центра к краям
+        let appear = 1;
+        if (ct < buildEnd) {
+          const localStart = buildStart + tk.order * 2.6;
+          appear = easeOutCubic((ct - localStart) / 1.4);
+        }
+
+        if (appear <= 0.01) continue;
+
+        let alpha = 0.9 * appear;
+        let isWhite = false;
+        let scale = 1;
+
+        // 2) Волна-растворение
+        if (ct >= waveStart && ct <= waveEnd + 0.3) {
+          const u = waveU(tk);
           const delta = u - wavePos;
 
           if (delta > 0.075) {
-            mode = "idle";
-            alpha = 0.86;
+            alpha = 0.9;
           } else if (delta > -0.055) {
-            mode = "waveWhite";
             alpha = 1;
+            isWhite = true;
+            scale = 1.06;
           } else if (delta > -0.58) {
             const k = clamp(1 + delta / 0.58, 0, 1);
-            mode = "idle";
-            alpha = 0.03 + k * 0.36;
+            alpha = 0.03 + k * 0.38;
           } else {
-            mode = "dark";
             alpha = 0.015;
           }
-        } else if (ct < 4.35) {
-          mode = "dark";
+        }
+
+        // 3) Тёмная пауза между волнами
+        if (ct > waveEnd + 0.3 && ct < restoreStart) {
           alpha = 0.02 + 0.015 * Math.sin(t * 3 + i);
-        } else if (ct < 6.9) {
-          wavePos = 1.3 - easeInOutCubic((ct - 4.35) / 2.55) * 1.4;
-          const delta = u - wavePos;
+        }
+
+        // 4) Восстановление
+        if (ct >= restoreStart && ct <= restoreEnd) {
+          const u = waveU(tk);
+          const delta = u - restorePos;
 
           if (delta < -0.055) {
-            mode = "idle";
-            alpha = 0.86;
+            alpha = 0.9;
           } else if (delta <= 0.065) {
-            mode = "restoreWhite";
             alpha = 1;
+            isWhite = true;
+            scale = 1.06;
           } else if (delta < 0.58) {
             const k = clamp(1 - (delta - 0.065) / 0.52, 0, 1);
-            mode = "idle";
-            alpha = 0.025 + k * 0.28;
+            alpha = 0.025 + k * 0.3;
           } else {
-            mode = "dark";
             alpha = 0.015;
           }
-        } else {
-          mode = "idle";
+        }
+
+        // 5) Финальный покой (после восстановления до конца цикла)
+        if (ct > restoreEnd) {
           alpha =
-            0.84 + 0.16 * Math.sin(t * 2.1 + tk.nx * 3 + tk.ny * 2.2);
+            (0.84 +
+              0.16 * Math.sin(t * 2.1 + tk.nx * 3 + tk.ny * 2.2)) *
+            appear;
         }
 
         if (alpha <= 0.02) continue;
 
-        const isWhite = mode === "waveWhite" || mode === "restoreWhite";
+        ctx.save();
+        ctx.translate(tk.x, tk.y);
+        ctx.scale(scale, scale);
+        ctx.translate(-tk.x, -tk.y);
 
         ctx.globalAlpha = clamp(alpha, 0, 1);
-        ctx.fillStyle = isWhite ? "rgb(255, 246, 248)" : "rgb(205, 28, 38)";
+        ctx.fillStyle = isWhite
+          ? "rgb(255, 246, 248)"
+          : "rgb(205, 28, 38)";
 
         ctx.fillText(tk.text, tk.x, tk.y);
 
+        ctx.restore();
+
         if (glowCtx) {
-          const gAlpha = isWhite
-            ? 0.85
-            : 0.34 * clamp(alpha, 0, 1);
+          const gAlpha = isWhite ? 0.85 : 0.34 * clamp(alpha, 0, 1);
 
           glowCtx.fillStyle = isWhite
             ? `rgba(255, 120, 150, ${gAlpha})`
@@ -452,7 +518,7 @@ export default function LoveWordsHeart({
     };
   }, [stage]);
 
-  // Экран запуска как в видео
+  // Экран с кнопкой «Секретное сообщение»
   if (stage === "boot") {
     return (
       <main
@@ -490,11 +556,9 @@ export default function LoveWordsHeart({
     );
   }
 
-  // Сам экран с сердцем
   return (
     <main
       onClick={() => {
-        // По клику перезапуск волны не мешает секретной надписи
         if (startRef.current) startRef.current = performance.now();
       }}
       className="relative h-[100dvh] w-full overflow-hidden bg-black cursor-pointer select-none touch-manipulation"
