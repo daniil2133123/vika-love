@@ -1,72 +1,110 @@
-import { NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
 
-// Секрет для проверки подписи вебхука (настрой в BotFather -> /mybots -> твой бот -> Bot API Secret Token)
-const BOT_API_SECRET = process.env.TELEGRAM_BOT_API_SECRET_TOKEN;
-const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const PHRASE = "кое-что есть для тебя\n\nкое-что важное 🤍";
+const SITE =
+  process.env.NEXT_PUBLIC_SITE_URL || "https://vika-love-nine.vercel.app";
+const HEART_URL = `${SITE.replace(/\/$/, "")}/heart`;
+
+async function tg(token: string, method: string, payload: any) {
+  const proxy =
+    process.env.TELEGRAM_PROXY_URL?.replace(/\/$/, "") ||
+    "https://api.telegram.org";
+
+  const res = await fetch(`${proxy}/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  return res.json();
+}
 
 export async function POST(req: Request) {
   try {
-    // Проверка секрета безопасности (защита от спама)
-    const signature = req.headers.get('x-telegram-bot-api-secret-token');
-    if (BOT_API_SECRET && (!signature || signature !== BOT_API_SECRET)) {
-      return NextResponse.json({ error: 'Invalid secret' }, { status: 403 });
-    }
+    const update = await req.json();
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
 
-    if (!TELEGRAM_BOT_TOKEN) {
-      console.error('Не задан TELEGRAM_BOT_TOKEN');
-      return NextResponse.json({ error: 'Server config error' }, { status: 500 });
-    }
+    if (!token) return NextResponse.json({ ok: false });
 
-    const body = await req.json();
+    // 1) Инлайн-режим: он вводит @бот в личке с Викой и отправляет
+    if (update.inline_query) {
+      const iq = update.inline_query;
 
-    // Если пришел не callback_query, просто подтверждаем получение
-    if (!body.callback_query || !body.callback_query.data) {
+      let botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim();
+      if (!botUsername) {
+        const me = await tg(token, "getMe", {});
+        botUsername = me?.result?.username;
+      }
+
+      const directAppUrl = botUsername
+        ? `https://t.me/${botUsername}/heart`
+        : HEART_URL;
+
+      const results = [
+        {
+          type: "article",
+          id: "heart-secret",
+          title: "Секретное сообщение ❤️",
+          description: "кое-что важное для тебя...",
+          input_message_content: {
+            message_text: PHRASE,
+          },
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "открыть",
+                  url: directAppUrl,
+                },
+              ],
+            ],
+          },
+        },
+      ];
+
+      await tg(token, "answerInlineQuery", {
+        inline_query_id: iq.id,
+        results,
+        cache_time: 0,
+      });
+
       return NextResponse.json({ ok: true });
     }
 
-    const callbackQuery = body.callback_query;
-    const data = callbackQuery.data;
-    const chatId = callbackQuery.message.chat.id;
-    const messageId = callbackQuery.message.message_id;
-    const token = TELEGRAM_BOT_TOKEN; // <-- Теперь переменная объявлена один раз
+    // 2) Если Вика зайдёт в бота и напишет /start или /heart
+    if (update.message) {
+      const msg = update.message;
+      const chatId = msg.chat?.id;
+      const text = (msg.text || "").toLowerCase();
 
-    let replyText = "";
-
-    if (data.startsWith("accept")) {
-      if (data.includes("hug")) {
-        replyText = "🤗 Крепко-крепко обнимаю тебя ❤️";
-      } else if (data.includes("kiss")) {
-        replyText = "💋 Поцеловал тебя. Люблю 😘";
+      if (
+        chatId &&
+        (text.startsWith("/start") ||
+          text.startsWith("/heart") ||
+          text.startsWith("/secret"))
+      ) {
+        await tg(token, "sendMessage", {
+          chat_id: chatId,
+          text: PHRASE,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "открыть ❤️",
+                  web_app: { url: HEART_URL },
+                },
+              ],
+            ],
+          },
+        });
       }
-    } else if (data.startsWith("decline")) {
-      // Безопасная формулировка
-      replyText = "😢 Эх, ну ладно... В следующий раз!";
-    } else {
-      return NextResponse.json({ ok: true }); // Неизвестная команда
     }
 
-    // Обязательный ответ Телеграму (убирает крутилку на кнопке)
-    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ callback_query_id: callbackQuery.id }),
-    });
-
-    // Отправка сообщения в чат
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: replyText,
-        reply_to_message_id: messageId,
-      }),
-    });
-
     return NextResponse.json({ ok: true });
-
-  } catch (error: any) {
-    console.error('Webhook error:', error);
-    return NextResponse.json({ ok: false }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json(
+      { ok: false, error: err.message },
+      { status: 500 }
+    );
   }
 }
