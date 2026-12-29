@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const PHRASES = [
   "Ich liebe dich",
@@ -55,7 +55,7 @@ type WordToken = {
   width: number;
 };
 
-// Классическое параметрическое сердце: глубокая выемка сверху и острый низ
+// Параметрическое сердце с глубокой выемкой сверху
 const HEART_POLY: [number, number][] = (() => {
   const pts: [number, number][] = [];
   const N = 260;
@@ -67,7 +67,6 @@ const HEART_POLY: [number, number][] = (() => {
       5 * Math.cos(2 * t) -
       2 * Math.cos(3 * t) -
       Math.cos(4 * t);
-    // rawY в диапазоне примерно [-17, 12]; центрируем и масштабируем
     const y = rawY / 16.2;
     pts.push([x, y]);
   }
@@ -76,14 +75,20 @@ const HEART_POLY: [number, number][] = (() => {
 
 export default function LoveWordsHeart({
   caption = "нажми, чтобы запустить волну ещё раз",
+  secretMessage = "Вика, я тебя люблю ❤️",
 }: {
   caption?: string;
+  secretMessage?: string;
 }) {
+  const [stage, setStage] = useState<"boot" | "heart">("boot");
+  const [showSecret, setShowSecret] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startRef = useRef<number>(0);
 
+  // Инициализация Telegram Mini App
   useEffect(() => {
-    const initTelegram = () => {
+    const initTg = () => {
       const tg = (window as any).Telegram?.WebApp;
       if (!tg) return;
       try {
@@ -96,17 +101,30 @@ export default function LoveWordsHeart({
     };
 
     if ((window as any).Telegram?.WebApp) {
-      initTelegram();
+      initTg();
     } else {
       const script = document.createElement("script");
       script.src = "https://telegram.org/js/telegram-web-app.js";
       script.async = true;
-      script.onload = initTelegram;
+      script.onload = initTg;
       document.head.appendChild(script);
     }
+  }, []);
+
+  // Секретная подпись появляется через пару секунд после старта сердца
+  useEffect(() => {
+    if (stage !== "heart") {
+      setShowSecret(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowSecret(true), 1600);
+    return () => clearTimeout(timer);
+  }, [stage]);
+
+  useEffect(() => {
+    if (stage !== "heart" || !canvasRef.current) return;
 
     const canvas = canvasRef.current;
-    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -166,7 +184,6 @@ export default function LoveWordsHeart({
       const maxHeartW = width * (isSmall ? 0.94 : 0.86);
       const maxHeartH = height * (isSmall ? 0.56 : 0.62);
 
-      // Сердце чуть вытянуто по вертикали, чтобы не казалось пухлым
       const scaleByW = maxHeartW / 2.05;
       const scaleByH = maxHeartH / 2.15;
       heartScaleX = Math.min(scaleByW, scaleByH);
@@ -175,7 +192,6 @@ export default function LoveWordsHeart({
       centerX = width / 2;
       centerY = height / 2 - height * 0.01;
 
-      // Чуть меньше шрифт + больше строк → ровный силуэт без "пухлости"
       fontSize = clamp(
         Math.min(width, height) * (isSmall ? 0.022 : 0.02),
         isSmall ? 7.6 : 10,
@@ -188,7 +204,6 @@ export default function LoveWordsHeart({
       const newTokens: WordToken[] = [];
       phraseIndex = 0;
 
-      // Верхняя точка полигона ~ +0.76, нижняя ~ -1.05
       for (let y = 0.78; y >= -1.06; y -= rowStep) {
         const segs = findSegments(y);
         if (!segs.length) continue;
@@ -435,11 +450,68 @@ export default function LoveWordsHeart({
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointerdown", restart);
     };
-  }, []);
+  }, [stage]);
 
+  // Экран запуска как в видео
+  if (stage === "boot") {
+    return (
+      <main
+        onClick={() => setStage("heart")}
+        className="min-h-[100dvh] w-full cursor-pointer bg-[#050505] text-[#e5e5e5] font-mono flex flex-col items-center justify-center px-5 select-none touch-manipulation"
+      >
+        <div className="w-full max-w-md space-y-3 text-sm sm:text-base">
+          <p className="text-[#ef4444]">
+            [system] Initializing heart.PROTOCOL_v2.0...
+          </p>
+          <p>
+            [status] <span className="text-green-500">READY</span>
+          </p>
+
+          <p className="pt-5 italic text-white/90 text-base sm:text-lg">
+            &gt; Секретное сообщение для тебя, открой его...
+          </p>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setStage("heart");
+            }}
+            className="mt-3 w-full border-2 border-[#ef4444] bg-[#7f1d1d] active:scale-[0.98] transition px-5 py-4 text-center font-bold uppercase tracking-wider text-white text-sm shadow-[0_0_28px_rgba(239,68,68,0.45)]"
+          >
+            🔒 СЕКРЕТНОЕ СООБЩЕНИЕ
+          </button>
+
+          <p className="pt-1 text-xs text-white/50">
+            (или просто нажми в любом месте)
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // Сам экран с сердцем
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-black cursor-pointer select-none touch-manipulation">
+    <main
+      onClick={() => {
+        // По клику перезапуск волны не мешает секретной надписи
+        if (startRef.current) startRef.current = performance.now();
+      }}
+      className="relative h-[100dvh] w-full overflow-hidden bg-black cursor-pointer select-none touch-manipulation"
+    >
       <canvas ref={canvasRef} className="block h-full w-full" />
+
+      {/* Секретная подпись */}
+      <div
+        className={`pointer-events-none absolute bottom-12 left-0 right-0 px-6 text-center transition-all duration-1000 ${
+          showSecret ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
+        }`}
+      >
+        <span className="inline-block rounded-full border border-[#ef4444]/35 bg-black/55 px-5 py-2 font-mono text-xs sm:text-sm tracking-wide text-[#ffd6de] backdrop-blur-sm">
+          {secretMessage}
+        </span>
+      </div>
+
       <div className="pointer-events-none absolute bottom-3 left-0 right-0 text-center font-mono text-[10px] uppercase tracking-[0.2em] text-white/25">
         {caption}
       </div>
