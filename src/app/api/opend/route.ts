@@ -54,6 +54,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, heartUrl });
   } catch (err: any) {
+    console.error("send-heart error:", err.message);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
