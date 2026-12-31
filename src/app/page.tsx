@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Heart, Camera, Gift, RefreshCw, Smile, X, Mail, MailOpen, CloudRain, Sparkles } from "lucide-react";
 import NewYearVibe from "@/components/NewYearVibe";
 import PhotoGarland from "@/components/PhotoGarland";
+import PhotoHanger from "@/components/PhotoHanger";
 
 const LETTERS = {
   miss: `Привет, моя любимая Вика.
@@ -201,7 +202,8 @@ function LovePageContent() {
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-8">
             {photos.map((photo, index) => (
-              <div key={index} onClick={() => { setSelectedPhoto(photo); setIsBonusRevealed(false); }} className={`cursor-pointer bg-white p-2 pb-8 md:p-3 md:pb-12 shadow-2xl transition-transform duration-300 hover:scale-105 hover:z-20 hover:rotate-0 w-full ${index % 4 === 0 ? 'rotate-[-4deg]' : ''} ${index % 4 === 1 ? 'rotate-[3deg] translate-y-2' : ''} ${index % 4 === 2 ? 'rotate-[-2deg]' : ''} ${index % 4 === 3 ? 'rotate-[4deg] translate-y-4' : ''}`}>
+              <div key={index} className="relative" onClick={() => { setSelectedPhoto(photo); setIsBonusRevealed(false); }} className={`cursor-pointer bg-white p-2 pb-8 md:p-3 md:pb-12 shadow-2xl transition-transform duration-300 hover:scale-105 hover:z-20 hover:rotate-0 w-full ${index % 4 === 0 ? 'rotate-[-4deg]' : ''} ${index % 4 === 1 ? 'rotate-[3deg] translate-y-2' : ''} ${index % 4 === 2 ? 'rotate-[-2deg]' : ''} ${index % 4 === 3 ? 'rotate-[4deg] translate-y-4' : ''}`}>
+                <PhotoHanger />
                 <div className="aspect-square w-full overflow-hidden bg-gray-200 border border-gray-100 rounded-sm">
                   <img src={photo.url} alt="Наш момент" className="w-full h-full object-cover pointer-events-none" />
                 </div>
