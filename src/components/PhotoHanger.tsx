@@ -12,7 +12,7 @@ export default function PhotoHanger() {
         }
       `}</style>
 
-      <div className="pointer-events-none absolute -top-8 left-0 right-0 z-20 h-12 select-none">
+    <div className="pointer-events-none absolute -top-6 left-0 right-0 z-30 h-12 select-none overflow-visible">
         {/* Верёвка/провод над фоткой */}
         <svg
           viewBox="0 0 300 50"
