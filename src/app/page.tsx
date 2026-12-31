@@ -3,6 +3,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Heart, Camera, Gift, RefreshCw, Smile, X, Mail, MailOpen, CloudRain, Sparkles } from "lucide-react";
 import NewYearVibe from "@/components/NewYearVibe";
+import PhotoGarland from "@/components/PhotoGarland";
 
 const LETTERS = {
   miss: `Привет, моя любимая Вика.
@@ -194,7 +195,8 @@ function LovePageContent() {
 
       <section className="py-20 px-4 relative z-10">
         <div className="max-w-6xl mx-auto">
-          <h2 className="text-2xl md:text-3xl font-bold text-white mb-12 text-center flex items-center justify-center gap-3">
+          <PhotoGarland />
+              <h2 className="text-2xl md:text-3xl font-bold text-white mb-12 text-center flex items-center justify-center gap-3">
             <Camera className="text-pink-500" /> Наши моменты
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-8">
