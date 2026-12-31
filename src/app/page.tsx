@@ -2,6 +2,7 @@
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Heart, Camera, Gift, RefreshCw, Smile, X, Mail, MailOpen, CloudRain, Sparkles } from "lucide-react";
+import NewYearVibe from "@/components/NewYearVibe";
 
 const LETTERS = {
   miss: `Привет, моя любимая Вика.
@@ -139,8 +140,9 @@ function LovePageContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050005] text-pink-400 font-sans overflow-x-hidden relative" onClick={handleScreenClick}>
-      
+
+      <div className="min-h-screen bg-[#050005] text-pink-400 font-sans overflow-x-hidden relative" onClick={handleScreenClick}>
+      <NewYearVibe />
       <div className="fixed top-[-10%] left-[-10%] w-[50%] h-[50%] bg-pink-600/10 blur-[120px] rounded-full pointer-events-none mix-blend-screen"></div>
       <div className="fixed bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-purple-600/10 blur-[120px] rounded-full pointer-events-none mix-blend-screen"></div>
 
