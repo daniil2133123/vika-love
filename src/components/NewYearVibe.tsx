@@ -62,7 +62,7 @@ export default function NewYearVibe() {
           href="/flower"
           className="rounded-full border border-white/15 bg-black/75 px-4 py-2 font-mono text-xs font-bold text-white backdrop-blur-md transition hover:border-pink-400/60 hover:bg-pink-500/15"
         >
-          🌸 Цветок
+          🎄 Ёлка
         </Link>
         <Link
           href="/heart"
