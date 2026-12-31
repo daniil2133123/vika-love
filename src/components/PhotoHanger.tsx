@@ -1,5 +1,5 @@
 "use client";
-
+ 
 const COLORS = ["#ef4444", "#fbbf24", "#22c55e", "#38bdf8", "#f472b6"];
 
 export default function PhotoHanger() {
