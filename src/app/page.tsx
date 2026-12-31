@@ -56,7 +56,7 @@ function LovePageContent() {
   });
 
   useEffect(() => {
-    const startDate = new Date(2026, 9, 9, 0, 0).getTime(); // 9 октября 2026
+    const startDate = new Date(2026, 9, 9, 0, 0).getTime();
     const interval = setInterval(() => {
       const now = new Date().getTime();
       const diff = Math.abs(now - startDate);
@@ -88,6 +88,7 @@ function LovePageContent() {
   const [currentReason, setCurrentReason] = useState(
     "Нажми на кнопку, чтобы узнать..."
   );
+
   const generateReason = () => {
     setCurrentReason(reasons[Math.floor(Math.random() * reasons.length)]);
   };
@@ -95,6 +96,7 @@ function LovePageContent() {
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number }[]>(
     []
   );
+
   const handleScreenClick = (e: MouseEvent<HTMLDivElement>) => {
     const newHeart = { id: Date.now(), x: e.clientX, y: e.clientY };
     setHearts((prev) => [...prev, newHeart]);
@@ -356,7 +358,7 @@ function LovePageContent() {
           </h2>
           <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-6 md:p-10 shadow-2xl min-h-[160px] flex items-center justify-center mb-8 relative overflow-hidden">
             <p className="text-lg md:text-2xl text-pink-100/90 leading-relaxed font-light relative z-10">
-              "{currentReason}"
+              &quot;{currentReason}&quot;
             </p>
           </div>
           <div className="flex flex-col gap-3 w-full max-w-xs mx-auto">
